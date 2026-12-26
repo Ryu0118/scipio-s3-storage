@@ -7,6 +7,7 @@ public actor S3FrameworkStorage: FrameworkCacheStorage {
     private let storagePrefix: String?
     private let storageClient: any ObjectStorageClient
     private let compressor = Compressor()
+    private var invalidArtifactKeys: Set<String> = []
 
     public init(
         config: S3StorageConfig,
@@ -19,6 +20,11 @@ public actor S3FrameworkStorage: FrameworkCacheStorage {
         case .authorized(let authorizedConfiguration):
             APIObjectStorageClient(authorizedConfiguration, timeout: timeout)
         }
+        self.storagePrefix = storagePrefix
+    }
+
+    init(storageClient: some ObjectStorageClient, storagePrefix: String? = nil) {
+        self.storageClient = storageClient
         self.storagePrefix = storagePrefix
     }
 
@@ -47,6 +53,46 @@ public actor S3FrameworkStorage: FrameworkCacheStorage {
         return [storagePrefix, frameworkName, archiveName]
             .compactMap { $0 }
             .joined(separator: "/")
+    }
+}
+
+extension S3FrameworkStorage: MacroPluginsCacheStorage {
+    private enum ArtifactError: LocalizedError {
+        case emptyArchive
+
+        var errorDescription: String? {
+            "The macro artifact archive is empty."
+        }
+    }
+
+    public func existsArtifact(for cacheKey: some CacheKey, kind: ArtifactKind) async throws -> Bool {
+        let key = try constructObjectStorageKey(from: cacheKey)
+        guard !invalidArtifactKeys.contains(key) else { return false }
+        return try await storageClient.isExistObject(at: key)
+    }
+
+    public func fetchArtifact(for cacheKey: some CacheKey, kind: ArtifactKind, to destination: URL) async throws {
+        let key = try constructObjectStorageKey(from: cacheKey)
+        do {
+            let archive = try await storageClient.fetchObject(at: key)
+            guard !archive.isEmpty else { throw ArtifactError.emptyArchive }
+            try compressor.extract(archive, to: destination)
+        } catch {
+            invalidArtifactKeys.insert(key)
+            throw error
+        }
+    }
+
+    public func cacheArtifact(_ artifact: URL, for cacheKey: some CacheKey, kind: ArtifactKind) async throws {
+        let key = try constructObjectStorageKey(from: cacheKey)
+        let data = try compressor.compress(artifact)
+        try await storageClient.putObject(data, at: key)
+        invalidArtifactKeys.remove(key)
+    }
+
+    public func removeArtifact(for cacheKey: some CacheKey, kind: ArtifactKind) async throws {
+        // Consumers may lack delete permission; a producer can replace the invalid object.
+        try invalidArtifactKeys.insert(constructObjectStorageKey(from: cacheKey))
     }
 }
 
