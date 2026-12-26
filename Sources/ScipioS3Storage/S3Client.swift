@@ -89,7 +89,8 @@ actor APIObjectStorageClient: ObjectStorageClient {
 struct PublicURLObjectStorageClient: ObjectStorageClient {
     private let endpoint: URL
     private let bucket: String
-    private let httpClient: URLSession
+    private let timeout: TimeAmount?
+    private let httpClient: URLSession = .shared
 
     enum Error: LocalizedError {
         case putObjectIsNotSupported
@@ -109,14 +110,9 @@ struct PublicURLObjectStorageClient: ObjectStorageClient {
     }
 
     init(endpoint: URL, bucket: String, timeout: TimeAmount?) {
-        let configuration = URLSessionConfiguration.default
-        if let timeout {
-            configuration.timeoutIntervalForRequest = Double(timeout.nanoseconds) / 1_000_000_000
-        }
-
         self.endpoint = endpoint
         self.bucket = bucket
-        self.httpClient = URLSession(configuration: configuration)
+        self.timeout = timeout
     }
 
     func putObject(_ data: Data, at key: String) async throws {
@@ -126,7 +122,7 @@ struct PublicURLObjectStorageClient: ObjectStorageClient {
     func isExistObject(at key: String) async throws -> Bool {
         let url = constructPublicURL(of: key)
         let request = {
-            var request = URLRequest(url: url)
+            var request = makeRequest(url: url)
             request.httpMethod = "HEAD"
             return request
         }()
@@ -140,7 +136,7 @@ struct PublicURLObjectStorageClient: ObjectStorageClient {
 
     func fetchObject(at key: String) async throws -> Data {
         let url = constructPublicURL(of: key)
-        let request = URLRequest(url: url)
+        let request = makeRequest(url: url)
         let (data, httpResponse) = try await httpClient.data(for: request)
 
         // Public URL returns 403 when object is not found
@@ -148,6 +144,14 @@ struct PublicURLObjectStorageClient: ObjectStorageClient {
             throw Error.unableToFetchObject(key)
         }
         return data
+    }
+
+    private func makeRequest(url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
+        if let timeout {
+            request.timeoutInterval = Double(timeout.nanoseconds) / 1_000_000_000
+        }
+        return request
     }
 
     private func constructPublicURL(of key: String) -> URL {
