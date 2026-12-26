@@ -1,12 +1,12 @@
 import Foundation
 import CacheStorage
+import SotoCore
 
 public actor S3ResolvedPackagesStorage: ResolvedPackagesCacheStorage {
     private let jsonDecoder = JSONDecoder()
     private let jsonEncoder = JSONEncoder()
 
     private let storageClient: any ObjectStorageClient
-    private let fileManager: FileManager = .default
     private let storagePrefix: String?
 
     public init(
@@ -21,6 +21,11 @@ public actor S3ResolvedPackagesStorage: ResolvedPackagesCacheStorage {
         case .authorized(let authorizedConfiguration):
             APIObjectStorageClient(authorizedConfiguration, timeout: timeout)
         }
+    }
+
+    init(storageClient: some ObjectStorageClient, storagePrefix: String? = nil) {
+        self.storageClient = storageClient
+        self.storagePrefix = storagePrefix
     }
 
     public func fetchResolvedPackages(for originHash: String) async throws -> [ResolvedPackage] {
@@ -41,6 +46,6 @@ public actor S3ResolvedPackagesStorage: ResolvedPackagesCacheStorage {
     }
 
     private func constructObjectStorageKey(from originHash: String) -> String {
-        [storagePrefix, originHash].compactMap { $0 }.joined()
+        [storagePrefix, originHash].compactMap { $0 }.joined(separator: "/")
     }
 }
