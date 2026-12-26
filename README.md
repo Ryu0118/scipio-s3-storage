@@ -73,6 +73,33 @@ try await runner.run(
 )
 ```
 
+### Resolved packages
+
+`S3ResolvedPackagesStorage` caches the resolved packages. Pass it to `resolvedPackagesCachePolicies` of `Runner.Options`.
+
+```swift
+let resolvedPackagesStorage = try S3ResolvedPackagesStorage(
+    config: .authorized(config),
+    storagePrefix: "resolved-packages",
+    timeout: .seconds(300)
+)
+
+let resolvedPackagesCachePolicies: [Runner.Options.ResolvedPackagesCachePolicy] = [
+    .init(storage: .custom(resolvedPackagesStorage), actors: [.consumer, .producer]),
+]
+```
+
+### Timeout
+
+Both storages accept `timeout`. Its meaning depends on the authorization mode.
+
+| Mode | Default | Meaning |
+|---|---|---|
+| `.authorized` | 20 seconds | Time until the response headers arrive. An upload has to finish within it, even while data is being sent. Downloading a response body is not limited by it. |
+| `.publicURL` | 60 seconds | Time a request can stay idle. It restarts whenever data arrives. |
+
+Set a longer `timeout` on producers that upload large objects. A timed out upload is not retried.
+
 ### Authorization Mode
 
 `S3FrameworkStorage` have two authorization modes.

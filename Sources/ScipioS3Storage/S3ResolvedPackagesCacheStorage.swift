@@ -9,6 +9,15 @@ public actor S3ResolvedPackagesStorage: ResolvedPackagesCacheStorage {
     private let storageClient: any ObjectStorageClient
     private let storagePrefix: String?
 
+    /// Makes a storage.
+    /// - Parameters:
+    ///   - config: A configuration of the S3 bucket.
+    ///   - storagePrefix: A prefix of the object keys.
+    ///   - timeout: A timeout of each request. Its meaning depends on `config`.
+    ///     - `.authorized`: The time until the response headers arrive (20 seconds if `nil`).
+    ///       An upload has to finish within it, so raise it for large objects.
+    ///       It doesn't limit downloading a response body.
+    ///     - `.publicURL`: The time a request can stay idle (60 seconds if `nil`).
     public init(
         config: S3StorageConfig,
         storagePrefix: String? = nil,
